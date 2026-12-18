@@ -12,7 +12,7 @@
 
 ## 一、實機完成狀態與達成功能
 
-本機已完成完整備份、Root 解鎖、無損模組掛載與實機驗收：
+本機實測路徑為：**開機先透過原廠 Wi-Fi 更新至 V05（切至槽位 `_b`）→ 重置進工程模式開 ADB → 完整備份 → 無損 Root 與模組部署**，已完成全部實機驗收：
 
 - **原廠備份（純唯讀、雙讀驗收）**：14 個關鍵分區＋前 4 MiB（`LBA 0–8191`，含二進位 Primary GPT 與 `RKNS` IDB/SPL），雙輪共 30 份映像（466 MiB），通過結構驗證與逐位元組比對（核心 `boot_b.img` 達成四讀一致）。
 - **Magisk v31.1 Root（無損 systemless）**：僅修補本機原廠 `boot_b.img`，完全不動 `super`（`system`/`vendor`/`product`/`odm`）與 `boot_a`。
@@ -69,8 +69,8 @@ momobook/
    brew install --cask android-platform-tools
    ```
    - `rkdeveloptool` 採用開源 [pine64-org/quartz-bsp/rkdeveloptool](https://gitlab.com/pine64-org/quartz-bsp/rkdeveloptool) 編譯置於 `內部/rkdeveloptool`。
-3. **開啟隱藏工程模式與 ADB**
-   - 若機器為出廠舊版 V02，進入工程模式可能不會開啟 ADB，需先透過原廠 Wi-Fi OTA 更新至 **V05**（改機完成後再停用 OTA）。
+3. **先更新至 V05，再開啟隱藏工程模式與 ADB**
+   - **本機實測是開機先連 Wi-Fi 跑原廠系統更新到 V05**，才進行重置與進工程模式。彩色版出廠舊版（如 V02）進工程模式可能不會開啟 ADB，先升到 V05 才會開（更新後啟動槽位會切到 `_b`，而 `_a` 保留舊版；**改機完成後就必須停用 OTA**）。
    - 在閱讀器執行「**設定 → 系統重置**」（會清除本機資料）。
    - 重開停在歡迎畫面（**不要按「開始」**），依序點擊螢幕角落兩輪：**右上 → 左下 → 右下 → 右上 → 左下 → 右下** 進入 MMI 工程模式。
    - 連接 Mac，切換 USB 模式為「文件傳輸」並允許 USB 偵錯授權；在終端機確認：
@@ -236,13 +236,29 @@ momobook/
 
 ---
 
-## 七、參考資料與上游專案
+## 七、參考資料、備註與上游專案
 
-- `kywk`〈momoBOOK 開放式改機〉系列（黑白版 `EPD108_A03` 深度逆向與 Apple Silicon 實測）：https://kywk.github.io/moco/utilities/android/momobook/
-- 知珩〈momoBOOK 彩色機開放式改機實戰〉（彩色版 `EPD108_A06` V02→V05 經驗）：https://vocus.cc/article/6b1e52eefd89780001975f01
+### 社群技術文章與工具包（附來源與適用備註）
+
+| 來源 | 連結 | 備註與適用性 |
+|---|---|---|
+| `kywk`〈momoBOOK 開放式改機〉系列 | https://kywk.github.io/moco/utilities/android/momobook/ | **獨立深度逆向來源（黑白版 `EPD108_A03` V04、Apple Silicon Mac）**。不可直接套用其黑白版映像，但本專案受惠極深：確認 `uboot_b` 32 MiB `0xCC` 機制、Apple Silicon 進 Maskrom 需改經 **USB 2.0 Hub**、官方 `rkbin` `rk3566_ddr_1056MHz_v1.26`＋`rk356x_usbplug_v1.17` 配方、`overlay.d/bootstrap.rc`、`/data/adb/magisk` 補齊、ZRAM `service.sh` 與 Cromite WebView `.replace` 做法。 |
+| 知珩〈momoBOOK 彩色機開放式改機實戰〉 | https://vocus.cc/article/6b1e52eefd89780001975f01 | **彩色版 `EPD108_A06` V02→V05 案例（Windows 環境）**。文中連結至 `LZ-cpu326/momobook-open`（與 `polinli/momobook-open` 共用同一 commit，三者屬同一單一來源案例，不可視為多份獨立證據）；確認彩色機須先升至 V05 才能從工程模式開 ADB。 |
+| 企鵝開放系統工具包（`local.penguin.library`）／`@lln_ming` 新手改造說明書 PDF | （社群流傳壓縮檔，未收錄於本 repo） | **僅作概念與 Kaleido 3 顯色參數參考，未直接執行其腳本**。注意事項：① 原版說明書還原寫死刷回 `boot_a.img`，不適用於 V05 `_b` 槽位；② 內附 `rk356x_spl_loader_patched.bin` 經我們與 Radxa 官方原檔 `rk356x_spl_loader_ddr1056_v1.10.111.bin` 逐位元組比對，證實僅改 8 bytes（解除 32 MiB 上限＋重算 CRC32，無惡意程式），但本專案改由 Rockchip 官方 `rkbin`（明確對應 RK3566）可重現建置；③ 內含的 `persist.sys.mogu.color_*` Kaleido 3 顯色參數已整理於第六節供選配。 |
+| `tbdavid2019/molauncher` | https://github.com/tbdavid2019/molauncher | 文件明確標示底層工具僅供**黑白版**使用，彩色版不可直接套用。 |
+
+### 官方與開源上游元件
+
 - Rockchip 官方 `rkbin`：https://github.com/rockchip-linux/rkbin
 - PINE64 `rkdeveloptool`：https://gitlab.com/pine64-org/quartz-bsp/rkdeveloptool
-- Magisk：https://github.com/topjohnwu/Magisk
-- Cromite SystemWebView：https://github.com/uazo/cromite
-- Aurora Store：https://gitlab.com/AuroraOSS/AuroraStore ／ F-Droid `com.aurora.store`
-- E-Ink Launcher：https://github.com/Modificator/E-Ink-Launcher
+- Magisk（`v31.1`）：https://github.com/topjohnwu/Magisk
+- Cromite SystemWebView（`v153.0.8010.37`）：https://github.com/uazo/cromite
+- Aurora Store（`v4.8.5`）：https://gitlab.com/AuroraOSS/AuroraStore ／ F-Droid `com.aurora.store`
+- E-Ink Launcher（`v0.1.8.3`）：https://github.com/Modificator/E-Ink-Launcher
+
+---
+
+## 八、AI 協作與開發歷程備註
+
+- **前期嘗試（Codex）**：完成了早期本機環境檢查、共用區備份與 `rkdeveloptool` 編譯，但在原廠 Loader 兩次讀出全 `0xCC` 後卡關，未能找出可靠的無遮蔽唯讀備份方案與完整結構驗證機制。
+- **後續突破與完賽（Antigravity）**：接手 [HANDOFF.md](HANDOFF.md) 後完成公開技術資料查證、定位 Rockchip 32 MiB `RKUSB_READ_LIMIT_ADDR` 根因、下載 Radxa 官方原檔逐位元組稽核第三方 Loader、改以 Rockchip 官方 `rkbin` 撰寫可重現建置腳本產出 RAM-only RK3566 Loader、補強 14 分區＋二進位 GPT／IDB 結構驗證與離線模擬測試，最終順利完成實機 30 份雙讀備份、Magisk v31.1 無損解鎖、1.5 GiB ZRAM 與 Cromite WebView 153 實機驗收。
