@@ -1,0 +1,248 @@
+# momoBOOK 7 吋彩色版（V05）安全備份與精簡開放式改機指南
+
+本專案整理自 **momoBOOK 7 吋彩色版（Kaleido 3）** 的實機唯讀備份與無損開放式改機全流程。所有工具皆針對 **macOS（Apple Silicon 實測通過）** 與 **Magisk systemless（不動 `super`／`/system` 分區）** 設計，並將「先取得可複核的原廠備份、寫入後強制讀回比對 SHA-256、隨時可刷回原廠 `boot_b`」作為最高原則。
+
+> [!WARNING]
+> **適用範圍與風險聲明**
+> - 本工具與雜湊驗證僅對應實機型號：**momoBOOK 7 吋彩色版（`ME0701-C-N`，主板 `EPD108_A06`，Rockchip RK3566，2 GB RAM / 64 GB eMMC，Android 11）**，韌體 **`MOMO_EPD108_A06_T111_V05`**、啟用槽位 **`_b`**。
+> - **切勿直接套用於黑白版（`EPD108_A03`）或其他韌體版本／槽位**，也**絕對不要拿別台機器或另一槽位的 `boot.img` 刷進自己的閱讀器**。
+> - 改機屬非官方行為，會影響 momo／海柏特原廠保固，且官方未公開提供 V05 完整線刷包；操作前請務必完成備份並另存一份至外接硬碟或雲端。
+
+---
+
+## 一、實機完成狀態與達成功能
+
+本機已完成完整備份、Root 解鎖、無損模組掛載與實機驗收：
+
+- **原廠備份（純唯讀、雙讀驗收）**：14 個關鍵分區＋前 4 MiB（`LBA 0–8191`，含二進位 Primary GPT 與 `RKNS` IDB/SPL），雙輪共 30 份映像（466 MiB），通過結構驗證與逐位元組比對（核心 `boot_b.img` 達成四讀一致）。
+- **Magisk v31.1 Root（無損 systemless）**：僅修補本機原廠 `boot_b.img`，完全不動 `super`（`system`/`vendor`/`product`/`odm`）與 `boot_a`。
+- **1.5 GiB LZ4 ZRAM**：解決原廠 2 GB RAM 且 Swap 為 0 的記憶體瓶頸（實測 `Swap: 1535 MiB`，Priority `32767`）。
+- **Cromite SystemWebView 153（`153.0.8010.37`）**：透過 Magisk 無損取代原廠過舊的 Chromium 83，避免現代書城 App／圖書館網頁白畫面。
+- **極簡電子紙桌面＋免 Google 商店生態**：安裝 **E-Ink Launcher** 與 **Aurora Store（v4.8.5）**，**完整保留原廠 momoBOOK**，可匿名安裝 **HyRead 3**、**Hami 書城**、Kobo、Readmoo、KOReader 等 App。
+- **停用原廠 OTA 防切槽**：停用系統自動更新服務，避免 A/B 更新自動切槽導致改機失效。
+
+---
+
+## 二、目錄結構與 Git 規劃
+
+外層目錄採「**程式碼／文件可進 Git，實機備份與外部下載留在外層**」分離設計：
+
+```text
+momobook/
+├── momoBOOK工具/                     # 可直接 git init 進版控（已附 .gitignore）
+│   ├── README.md                     # 本教學與避坑總整理
+│   ├── 使用說明.md                    # 精簡指令速查
+│   ├── HANDOFF.md                    # 完整研究、稽核與實機驗收歷程
+│   ├── .gitignore                    # 自動排除 *.img / *.bin / *.apk / downloads / work / log
+│   ├── 檢查閱讀器.command              # 唯讀檢查 USB 裝置列舉
+│   ├── 備份14分區.command              # 唯讀 Maskrom 雙讀備份（14 分區＋前 4 MiB GPT/IDB）
+│   ├── 1_解鎖與Root.command            # 修補本機 boot_b、寫入並讀回 96 MiB 核對 SHA-256
+│   ├── 2_部署模組與安裝App.command      # 純 ADB 部署 ZRAM/WebView 模組與安裝 App
+│   ├── 還原原廠boot_b.command          # 緊急／復原：寫回原廠 boot_b.img 並讀回核對
+│   └── 內部/
+│       ├── verify_v05.py             # 14 分區＋二進位 GPT/IDB 完整結構驗證器
+│       ├── build_rk3566_loader.py    # 從官方 rkbin 可重現建置 RAM-only RK3566 Loader
+│       ├── license.txt               # rkdeveloptool 授權條款
+│       ├── module_open/              # Magisk 無損模組原始檔（bootstrap.rc / system.prop / service.sh）
+│       ├── 開發紀錄/                  # 設計規格與實作歷程
+│       ├── (本機忽略) rkdeveloptool    # 本機編譯之 Pine64 rkdeveloptool
+│       ├── (本機忽略) rk3566_loader_unrestricted.bin
+│       ├── (本機忽略) downloads/       # 官方上游 APK（不進版控）
+│       └── (本機忽略) work/            # 修補暫存檔與日誌（不進版控）
+├── V05-recovery/                     # 實機私人備份映像（絕對不進 Git，請異地備份）
+└── 參考資料/                          # 社群 PDF、截圖與第三方工具包（不進 Git）
+```
+
+---
+
+## 三、完整操作流程（macOS）
+
+### 事前準備
+
+1. **硬體與連線**
+   - 閱讀器充飽電至 **80% 以上**。
+   - **Apple Silicon Mac 強烈建議使用外接 USB 2.0 Hub**（或 USB-A 轉 USB-C 線經 Hub 連接），避免 Maskrom 模式 USB 列舉失敗。
+   - 操作期間**只連接這一台 momoBOOK**，執行備份或寫入時切勿拔線。
+2. **Mac 端工具**
+   ```bash
+   brew install libusb cmake pkg-config python
+   brew install --cask android-platform-tools
+   ```
+   - `rkdeveloptool` 採用開源 [pine64-org/quartz-bsp/rkdeveloptool](https://gitlab.com/pine64-org/quartz-bsp/rkdeveloptool) 編譯置於 `內部/rkdeveloptool`。
+3. **開啟隱藏工程模式與 ADB**
+   - 若機器為出廠舊版 V02，進入工程模式可能不會開啟 ADB，需先透過原廠 Wi-Fi OTA 更新至 **V05**（改機完成後再停用 OTA）。
+   - 在閱讀器執行「**設定 → 系統重置**」（會清除本機資料）。
+   - 重開停在歡迎畫面（**不要按「開始」**），依序點擊螢幕角落兩輪：**右上 → 左下 → 右下 → 右上 → 左下 → 右下** 進入 MMI 工程模式。
+   - 連接 Mac，切換 USB 模式為「文件傳輸」並允許 USB 偵錯授權；在終端機確認：
+     ```bash
+     /opt/homebrew/bin/adb devices -l
+     ```
+     應顯示單一台 `model:momoBOOK` 且狀態為 `device`。
+4. **重建上游二進位元件（若從全新 Git clone 開始）**
+   - **RAM-only RK3566 Loader**：從官方 `rockchip-linux/rkbin` 取得 `bin/rk35/rk3566_ddr_1056MHz_v1.26.bin` 與 `bin/rk35/rk356x_usbplug_v1.17.bin`，執行：
+     ```bash
+     python3 內部/build_rk3566_loader.py <ddr.bin> <usbplug.bin> 內部/rk3566_loader_unrestricted.bin
+     ```
+     產物釘選 SHA-256：`c6215f332cb0d348cd4b541416574e42828712dfd790b177457445b0c5612263`（刻意不含 `FlashBoot`，只能載入 RAM，無法寫入 Flash）。
+   - **官方開源 APK**（放入 `內部/downloads/`，腳本皆有釘選 SHA-256 核對）：
+     - Magisk `v31.1`（`topjohnwu/Magisk`）
+     - Cromite `arm64_SystemWebView.apk` `v153.0.8010.37`（`uazo/cromite`）
+     - Aurora Store `v4.8.5`（F-Droid 官方 `com.aurora.store_77.apk`）
+     - E-Ink Launcher `v0.1.8.3`（`Modificator/E-Ink-Launcher` `app-home-release.apk`）
+
+---
+
+### Step 1：唯讀備份原廠分區（必做，先備份再動手）
+
+在 macOS 原生終端機執行：
+
+```bash
+./檢查閱讀器.command
+./備份14分區.command
+```
+
+- 流程會核對 V05 槽位 `_b` 與電量 ≥ 80%，進入原廠 Loader → Maskrom → 載入 RAM-only Loader → 雙讀 **14 分區＋前 4 MiB 二進位 GPT／IDB（共 30 份映像，466 MiB）** → 跑完 [verify_v05.py](內部/verify_v05.py) 結構驗證與兩輪 SHA-256 比對 → 自動重開機。
+- 完成後資料夾會自動命名為 `../V05-recovery/YYYYMMDD-HHMMSS-V05-B-14分區+GPT-xxxxxx/`。
+- **請立刻把這個備份資料夾複製一份到外接硬碟或雲端保存！**（若顯示「未完成」的資料夾，禁止用於還原。）
+
+---
+
+### Step 2：解鎖與植入 Magisk v31.1（僅寫入 `boot_b`）
+
+確認 Step 1 備份完成且閱讀器正常開機後執行：
+
+```bash
+./1_解鎖與Root.command
+```
+
+- 依提示確認資訊後輸入大寫 `YES`。
+- 腳本會在裝置上執行官方 `boot_patch.sh` 修補本機原廠 `boot_b.img`、注入 `overlay.d/bootstrap.rc`，拉回 Mac 補齊至 96 MiB 並通過結構驗證後才寫入 `boot_b`。
+- **安全閘門**：寫入後會立刻讀回整顆 96 MiB 核對 SHA-256，**完全一致才重開機**；開機後自動驗收 `ro.build.type=userdebug`、`uid=0(root)` 並補齊 `/data/adb/magisk/`。
+
+---
+
+### Step 3：部署 ZRAM／WebView 模組與安裝 App（純 ADB，不動分區）
+
+```bash
+./2_部署模組與安裝App.command
+```
+
+- 推送並掛載 `/data/adb/modules/momobook_open`（1.5 GiB LZ4 ZRAM、LMKD PSI 記憶體參數、Cromite WebView 153＋`.replace`、遮蔽原廠常駐 `StressTest`）。
+- 安裝 Magisk App、Aurora Store、E-Ink Launcher 並設為預設桌面，停用原廠 OTA，**保留原廠 momoBOOK**。
+- 自動重開並驗收 `/proc/swaps`（`zram0`）與 `dumpsys webviewupdate`（`153.0.8010.37`）。
+
+---
+
+### Step 4：在閱讀器上安裝書城 App
+
+1. 拔除傳輸線、連上 Wi-Fi。
+2. 開啟 **Aurora Store** → 選擇 **「匿名登入」**（免 Google 帳號）。
+   - 若安裝時遇到系統攔截，可進 Aurora Store 設定 → 安裝程式改選 **Root 安裝程式**（Magisk 彈窗選允許）。
+3. 搜尋安裝所需的書城（例如 **HyRead 3**、**Hami 書城**），搭配原本保留的 **momoBOOK** 即可同時使用。
+
+---
+
+### 緊急救磚／還原原廠 `boot_b`
+
+若改機後想恢復原廠開機映像，或發生無法開機情況：
+
+```bash
+./還原原廠boot_b.command
+```
+
+- 輸入大寫 `RESTORE` 確認。
+- 支援**一般開機（ADB）**與**已在 Maskrom 模式（無法進系統時）**兩種入口，寫回本機原廠 `boot_b.img` 並讀回核對 SHA-256 完全一致才重開機。
+- 若要完全回到出廠狀態，開機後於閱讀器「**設定 → 系統重置**」清除資料即可（或先在 Magisk 停用／移除模組）。
+
+---
+
+## 四、本次實戰踩過的雷（完整避坑紀錄）
+
+| # | 踩到的雷 / 現象 | 真正的技術原因 | 解法與防呆設計 |
+|---|---|---|---|
+| 1 | **原廠 Loader 讀 `boot_b` 全部都是 `0xCC`**（兩次實測逐位元組相同，找不到 `ANDROID!`） | Rockchip U-Boot（`cmd/rockusb.c` `RKUSB_READ_LIMIT_ADDR`）與官方未修補 `usbplug` 皆寫死 **32 MiB（`0x10000` sectors）讀取上限**，超過不報錯而是靜默 `memset(buf, 0xcc, ...)`；`boot_b` 起於 136 MiB。 | 切進 BootROM **Maskrom** 載入移除上限的 **RAM-only RK3566 Loader**（本專案以官方 `rkbin` `v1.26`＋`v1.17` 僅改 2 條 `b.hs` 為 `nop` 可重現建置）。 |
+| 2 | **Apple Silicon Mac 直連 USB-C 進 Maskrom 找不到裝置** | Apple Silicon USB-C 控制器直連 Rockchip BootROM 常發生列舉失敗（`!registered, !matched`）。 | 改經**外接 USB 2.0 Hub** 連接即可穩定辨識；若卡在 Maskrom 黑畫面，**長按電源鍵 15–20 秒**強制重開回 Android。 |
+| 3 | **社群教學寫死「還原 `boot_a.img`」** | 本機實測 `boot_a`（`builder@ubuntu18-builder`）與 `boot_b`（`wangyuhua@ubuntu`，V05）為**不同版本**，且目前啟用槽位為 `_b`；刷錯槽會導致系統不相容。 | 全流程檢查 `ro.boot.slot_suffix == _b`，只讀寫 `boot_b`，絕不跨槽混用。 |
+| 4 | **修補後 `boot_b` 直接寫回與讀回 SHA-256 不一致** | `magiskboot repack` 產出約 78 MiB，而 `read-partition` 會讀出整顆 96 MiB，尾端殘留舊資料會導致雜湊比對失敗。 | 寫入前先將修補檔以 `0x00` 補齊至精準 `100,663,296` bytes（96 MiB），再執行結構驗證、寫入與 96 MiB 完整讀回核對。 |
+| 5 | **`rkdeveloptool read` 長度參數單位陷阱** | Pine64 版 `rkdeveloptool` 的 `read` 第二參數為**位元組數**（4 MiB 須傳 `4194304`），不同於部分 Rockchip 工具傳 sector 數（`8192`）。 | 讀原始碼確認後固定傳位元組數，並由 `verify_v05.py` 強制檢查檔案大小與 GPT CRC32。 |
+| 6 | **離線驗證過鬆或過嚴的兩面坑** | ① 只看 `ANDROID!` 與雙讀相同會放過全零／全 `0x55`；② 嚴格要求每 4 KiB 皆非全零又會誤殺 29.5 MiB 未壓縮 ARM64 核心內合法的零填充對齊頁；③ 原廠停用 AVB 的 `vbmeta` 合法為 `flags=2, auth=0, aux=0`。 | `verify_v05.py` 改採 8 視窗多樣性＋整段 gzip ramdisk CRC32 解壓＋CPIO 驗證＋DTB FDT 檢查＋合法 `AVB0 flags=2` 判斷＋`trust` 空保留區相容。 |
+| 7 | **雞生蛋安裝鎖與 `Magisk environment incomplete`** | 原廠 `MoanFunApi` 檢查 `ro.build.type == "user"` 會擋 `adb install`，未裝 Magisk App 前 `su` 又拒絕 UID 2000；離線修補亦會漏掉 `/data/adb/magisk/` 導致模組不載入。 | 用 `overlay.d/bootstrap.rc` 在首開即解除安裝鎖並授權 UID 2000，開機後立刻從 Magisk APK 補齊全部檔案至 `/data/adb/magisk/` 並修正 `chown`/`chcon`。 |
+| 8 | **ZRAM `service.sh` 與 WebView 掛載失效** | `swapon` 參數順序或 PATH 不對會靜默失敗；原廠 `/product/app/webview/oat/` 殘留 v83 快取會干擾新版 WebView；Android 11 下非 root 讀 `/proc/swaps` 會 `Permission denied`。 | `service.sh` 背景延遲並用 `/system/bin/swapon -p 32767 /dev/block/zram0`；WebView 模組目錄放空 `.replace` 並清 `package_cache`；驗收改由 `su` 讀 `/proc/swaps`。 |
+| 9 | **巢狀引號導致 `su -c` 內變數被提前展開** | `adb shell '/debug_ramdisk/su -c "... \"$MOD\" ..."'` 會讓外層 shell 把 `$MOD` 展開為空字串（變成複製到 `/`）。 | 腳本改用明確絕對路徑＋單引號包覆，完全避免 shell 巢狀展開。 |
+| 10 | **彩色版 Kaleido 3 畫面偏灰／偏淡** | Kaleido 3 彩膜物理底色較暗、原廠顯色參數偏保守，且黑白取向的 E-Ink Launcher 視覺偏淡。 | 調高前光、確認刷新模式非極速 A2，並可視個人喜好微調底層顯色參數（見第六節）。 |
+
+---
+
+## 五、務必小心的事項（安全邊界）
+
+1. **不可復原邊界**：本機 14 分區＋前 4 MiB 備份**不含 `super`（6 GiB）與 `userdata`（51.2 GiB）**。日後安裝任何模組或 App，**絕不可直接修改 `/system`、`/product`、`/vendor`（也就是 `super`）**，一律只走 Magisk systemless 模組。
+2. **嚴禁開啟原廠系統更新（OTA）**：OTA 更新會寫入另一個槽位並切換啟動槽，輕則改機與 Root 全部失效，重則在已修改狀態下觸發異常。`2_部署模組與安裝App.command` 已停用 `com.abupdate.fota_demo_iot` 與 `android.rockchip.update.service`，請勿重新啟用。
+3. **寫入讀回不符時絕不重開機**：只要留在 Maskrom 模式，就能直接重寫或執行 `還原原廠boot_b.command`；一旦在映像損毀狀態下重開機，可能必須依賴硬體救援。
+4. **備份異地留存**：本機雙讀兩份目前在同一顆 Mac 硬碟上，請務必將 `V05-recovery/20261219-010148-V05-B-14分區+GPT-d4_6kunz/` 複製一份到雲端或外接硬碟。
+5. **不要把第三方未稽核 Loader 當成安全檔**：即使檔名相同，務必只使用從官方 `rockchip-linux/rkbin` 可重現建置、或已逐位元組比對稽核過的 RAM-only Loader。
+
+---
+
+## 六、之後可以做的自由選擇（進階客製化）
+
+系統已經是乾淨的 Magisk 無損架構，日後任何時候都可以依需求自由調整，不用重刷底層：
+
+### 1. 調整 Kaleido 3 色彩鮮豔度（免重刷，隨時可回復原廠）
+
+接上電腦於原生終端機執行（套用後按一下全刷或重開機觀察效果）：
+
+- **彩圖鮮豔模式**（適合漫畫、彩色書封、雜誌）：
+  ```bash
+  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 88 && setprop persist.sys.mogu.color_saturation 105 && setprop persist.sys.mogu.color_luminance 76 && setprop debug.sf.gamma.gamma 0.7 && settings put global mogu_contrast_value 10'"
+  ```
+- **文字清晰模式**（純文字小說高對比、較白底）：
+  ```bash
+  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 64 && setprop persist.sys.mogu.color_saturation 64 && setprop persist.sys.mogu.color_luminance 82 && setprop debug.sf.gamma.gamma 0.55 && settings put global mogu_contrast_value 12'"
+  ```
+- **恢復原廠預設顯色**：
+  ```bash
+  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 64 && setprop persist.sys.mogu.color_saturation 64 && setprop persist.sys.mogu.color_luminance 64 && setprop debug.sf.gamma.gamma 0.8 && settings put global mogu_contrast_value 9'"
+  ```
+
+### 2. 更換喜歡的桌面（Launcher）
+
+目前預裝 `E-Ink Launcher`（輕量無動畫），未來可隨時透過 Aurora Store 或 `adb install` 改用：
+- **NoLauncher**（極輕量黑／白簡約清單，或自行編譯 3×4 電子紙版）
+- **inkOS**（`gezimos/inkOS`，專為電子紙設計的極簡文字風格桌面）
+- **Nova / Lawnchair / 自訂 WebView 桌面**（如社群的企鵝／西子灣主題，喜歡彩色插畫與主畫面一鍵切顯色可考慮）
+
+安裝新桌面後，執行即可切換預設 Home：
+```bash
+/opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'cmd package set-home-activity <套件名>/<Activity名>'"
+```
+
+### 3. 商店生態選擇：Aurora Store vs. 精簡版 Google Play（MindTheGapps）
+
+- **目前方案（Aurora Store，推薦）**：不掛 GMS，省下約 200–250 MB 常駐 RAM，對 2 GB 機型最順暢，適合 HyRead、Hami 書城、momoBOOK、KOReader。
+- **若日後某個 App 強制依賴 Google Play 服務／帳號登入／內購**：可參考 `kywk` 第 04 篇，從 `MindTheGapps-11.0.0-arm64` 僅抽 9 個核心檔案併入 `/data/adb/modules/momobook_open/` 無損掛載（不喜歡隨時移除模組即可復原）。
+
+### 4. 進一步省電與記憶體瘦身（皆可隨時 `pm enable` 復原）
+
+```bash
+# 若不用原廠懸浮球（常駐約 19 MB）或系統內建動態桌布／保護程式：
+/opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'pm disable-user --user 0 com.moan.floatball'"
+/opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'pm disable-user --user 0 com.android.dreams.basic'"
+/opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'pm disable-user --user 0 com.android.wallpaper.livepicker'"
+```
+
+### 5. 額外備份 `super` 分區（選配）
+
+目前 14 分區＋GPT 足以復原所有只動 `boot_b` 的修改；若日後想連 6 GiB 系統分區都留底，只需在 Maskrom 載入同一份 RAM-only Loader，確認 Mac 有至少 13 GiB 可用空間後執行 `rkdeveloptool read-partition super super.img` 即可（同樣建議雙讀核對 SHA-256）。
+
+---
+
+## 七、參考資料與上游專案
+
+- `kywk`〈momoBOOK 開放式改機〉系列（黑白版 `EPD108_A03` 深度逆向與 Apple Silicon 實測）：https://kywk.github.io/moco/utilities/android/momobook/
+- 知珩〈momoBOOK 彩色機開放式改機實戰〉（彩色版 `EPD108_A06` V02→V05 經驗）：https://vocus.cc/article/6b1e52eefd89780001975f01
+- Rockchip 官方 `rkbin`：https://github.com/rockchip-linux/rkbin
+- PINE64 `rkdeveloptool`：https://gitlab.com/pine64-org/quartz-bsp/rkdeveloptool
+- Magisk：https://github.com/topjohnwu/Magisk
+- Cromite SystemWebView：https://github.com/uazo/cromite
+- Aurora Store：https://gitlab.com/AuroraOSS/AuroraStore ／ F-Droid `com.aurora.store`
+- E-Ink Launcher：https://github.com/Modificator/E-Ink-Launcher

@@ -1,0 +1,8 @@
+# bootstrap.rc — 注入 ramdisk overlay.d，於首次開機即解開安裝鎖、桌面劫持並授權 adb shell (uid 2000) Root
+on post-fs-data
+    exec u:r:magisk:s0 0 0 -- /debug_ramdisk/magisk resetprop ro.build.type userdebug
+    exec u:r:magisk:s0 0 0 -- /debug_ramdisk/magisk resetprop ro.launcher.package.name ""
+    exec u:r:magisk:s0 0 0 -- /debug_ramdisk/magisk resetprop ro.launcher.class.name ""
+
+on property:sys.boot_completed=1
+    exec u:r:magisk:s0 0 0 -- /debug_ramdisk/magisk --sqlite "REPLACE INTO policies (uid,policy,until,logging,notification) VALUES (2000,2,0,1,0);"

@@ -1,0 +1,17 @@
+# macOS / Python
+.DS_Store
+__pycache__/
+*.py[cod]
+
+# 執行日誌與本機編譯／建置／下載產物（可由官方來源重現，不進版控）
+內部/log/
+內部/downloads/
+內部/work/
+內部/rkdeveloptool
+內部/rk3566_loader_unrestricted.bin
+
+# 防止任何實機備份映像或 APK 誤入版控
+*.img
+*.bin
+*.apk
+V05-recovery/

@@ -1,0 +1,6 @@
+id=momobook_open
+name=momoBOOK 精簡開放模組
+version=1.0
+versionCode=1
+author=local
+description=解除安裝鎖與桌面劫持、啟用 1.5GiB LZ4 ZRAM、調校 LMKD PSI、無損掛載 Cromite WebView 153
