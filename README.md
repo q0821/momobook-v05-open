@@ -38,6 +38,8 @@ momobook/
 │   ├── 備份14分區.command              # 唯讀 Maskrom 雙讀備份（14 分區＋前 4 MiB GPT/IDB）
 │   ├── 1_解鎖與Root.command            # 修補本機 boot_b、寫入並讀回 96 MiB 核對 SHA-256
 │   ├── 2_部署模組與安裝App.command      # 純 ADB 部署 ZRAM/WebView 模組與安裝 App
+│   ├── 3_電子紙調校.command            # 選配：整合 momobook-tune（對比/翻頁加速/自動調光/殘影/HyRead 修復）
+│   ├── 4_安裝molauncher桌面.command    # 選配：安裝專屬彩色電子紙桌面並安全移除舊桌面（防雙 HOME 當機）
 │   ├── 還原原廠boot_b.command          # 緊急／復原：寫回原廠 boot_b.img 並讀回核對
 │   └── 內部/
 │       ├── verify_v05.py             # 14 分區＋二進位 GPT/IDB 完整結構驗證器
@@ -142,6 +144,34 @@ momobook/
 
 ---
 
+### Step 5（選配）：彩色電子紙進階調校（整合 `ilshang2/momobook-tune`）
+
+```bash
+./3_電子紙調校.command
+```
+
+- 純 ADB／Root 設定、不動分區，隨時可透過 `momotune.sh reset`／`contrast default`／`fast off` 一鍵還原：
+  - 安裝官方 **`momotune` v0.5.2 App**（可直接在閱讀器調單一 App 的刷新模式／DPI／每 N 頁全刷清殘影）。
+  - 設定 Rockchip 彩色驅動隱藏硬體對比 **`persist.vendor.rkcfa.contgain = 80`**（原廠 `64`，顯著改善 Kaleido 3 偏淡）。
+  - 開啟不升壓翻頁加速（`fast on`，CPU ≥ `1104 MHz`／GPU ≥ `600 MHz`，仍在最低 `825 mV` 電壓檔，翻頁快約 31%）。
+  - 開啟原廠隱藏的**自動調光＋自動色溫**（`light auto on`，重開機生效）。
+  - 自動對已安裝的 HyRead／Hami 書城／momoBOOK 進行 AOT `speed` 預編譯、設定每 10 頁自動全刷，並對 HyRead 套用 **Cromite WebView `PartitionAllocDanglingPtr` 繪本防閃退修復**。
+
+---
+
+### Step 6（選配）：換裝 `tbdavid2019/molauncher` 專屬彩色電子紙桌面
+
+若想要整合「經典儀表板／預言家日報／中華民國辦公日曆」3 種主題、即時天氣、粉圓／芫荽字型、頂部一鍵「全刷」，並把 `momobook-tune` 調校介面直接收進桌面設定頁：
+
+1. 本機使用 JDK 17 ＋ Android SDK（Platform 34）自 [tbdavid2019/molauncher](https://github.com/tbdavid2019/molauncher) 編譯 `./gradlew --no-daemon :app:assembleDebug`，將產出的 `app-debug.apk` 複製至 `內部/downloads/molauncher-debug.apk`。
+2. 執行安裝與切換腳本：
+   ```bash
+   ./4_安裝molauncher桌面.command
+   ```
+   - 腳本會自動授予 `appwidget`、`WRITE_SECURE_SETTINGS`、`MANAGE_EXTERNAL_STORAGE` 與 Magisk Root 權限，切換預設桌面為 `local.momobook.dashboard/.DashboardActivity`，**並自動解除安裝原本的 `E-Ink Launcher`（`cn.modificator.launcher`），防止雙第三方 HOME 桌面造成 `system_server` 重啟**。
+
+---
+
 ### 緊急救磚／還原原廠 `boot_b`
 
 若改機後想恢復原廠開機映像，或發生無法開機情況：
@@ -169,7 +199,9 @@ momobook/
 | 7 | **雞生蛋安裝鎖與 `Magisk environment incomplete`** | 原廠 `MoanFunApi` 檢查 `ro.build.type == "user"` 會擋 `adb install`，未裝 Magisk App 前 `su` 又拒絕 UID 2000；離線修補亦會漏掉 `/data/adb/magisk/` 導致模組不載入。 | 用 `overlay.d/bootstrap.rc` 在首開即解除安裝鎖並授權 UID 2000，開機後立刻從 Magisk APK 補齊全部檔案至 `/data/adb/magisk/` 並修正 `chown`/`chcon`。 |
 | 8 | **ZRAM `service.sh` 與 WebView 掛載失效** | `swapon` 參數順序或 PATH 不對會靜默失敗；原廠 `/product/app/webview/oat/` 殘留 v83 快取會干擾新版 WebView；Android 11 下非 root 讀 `/proc/swaps` 會 `Permission denied`。 | `service.sh` 背景延遲並用 `/system/bin/swapon -p 32767 /dev/block/zram0`；WebView 模組目錄放空 `.replace` 並清 `package_cache`；驗收改由 `su` 讀 `/proc/swaps`。 |
 | 9 | **巢狀引號導致 `su -c` 內變數被提前展開** | `adb shell '/debug_ramdisk/su -c "... \"$MOD\" ..."'` 會讓外層 shell 把 `$MOD` 展開為空字串（變成複製到 `/`）。 | 腳本改用明確絕對路徑＋單引號包覆，完全避免 shell 巢狀展開。 |
-| 10 | **彩色版 Kaleido 3 畫面偏灰／偏淡** | Kaleido 3 彩膜物理底色較暗、原廠顯色參數偏保守，且黑白取向的 E-Ink Launcher 視覺偏淡。 | 調高前光、確認刷新模式非極速 A2，並可視個人喜好微調底層顯色參數（見第六節）。 |
+| 10 | **彩色版 Kaleido 3 畫面偏灰／偏淡** | Kaleido 3 彩膜物理底色較暗，且 Rockchip CFA 彩色處理器真正的硬體對比參數 `persist.vendor.rkcfa.contgain`（原廠 64）未開放於原廠介面。 | 調高前光、切回清楚模式（GC16），並透過 `3_電子紙調校.command` 將 `persist.vendor.rkcfa.contgain` 設為 `80`（盲測最佳，或依喜好試 `96`）。 |
+| 11 | **同時保留兩個第三方 HOME 桌面導致 `system_server` 反覆重啟** | 墨案／momoBOOK 系統框架對多 HOME Launcher 相容性差（`momobook-tune` 與 `molauncher` 均實測確認）。 | 更換桌面時**務必解除安裝舊第三方桌面**（`4_安裝molauncher桌面.command` 已內建自動移除 `cn.modificator.launcher`）。 |
+| 12 | **HyRead 搭配 Cromite WebView 看繪本閃退** | Cromite 新版啟用 `PartitionAllocDanglingPtr` 與 HyRead 繪本檢視器衝突。 | `3_電子紙調校.command` 會自動寫入 `/data/local/tmp/webview-command-line` 停用該旗標並對 `com.hyread.reader.v3` 套用持久化設定。 |
 
 ---
 
@@ -178,8 +210,11 @@ momobook/
 1. **不可復原邊界**：本機 14 分區＋前 4 MiB 備份**不含 `super`（6 GiB）與 `userdata`（51.2 GiB）**。日後安裝任何模組或 App，**絕不可直接修改 `/system`、`/product`、`/vendor`（也就是 `super`）**，一律只走 Magisk systemless 模組。
 2. **嚴禁開啟原廠系統更新（OTA）**：OTA 更新會寫入另一個槽位並切換啟動槽，輕則改機與 Root 全部失效，重則在已修改狀態下觸發異常。`2_部署模組與安裝App.command` 已停用 `com.abupdate.fota_demo_iot` 與 `android.rockchip.update.service`，請勿重新啟用。
 3. **寫入讀回不符時絕不重開機**：只要留在 Maskrom 模式，就能直接重寫或執行 `還原原廠boot_b.command`；一旦在映像損毀狀態下重開機，可能必須依賴硬體救援。
-4. **備份異地留存**：本機雙讀兩份目前在同一顆 Mac 硬碟上，請務必將 `V05-recovery/20261219-010148-V05-B-14分區+GPT-d4_6kunz/` 複製一份到雲端或外接硬碟。
-5. **不要把第三方未稽核 Loader 當成安全檔**：即使檔名相同，務必只使用從官方 `rockchip-linux/rkbin` 可重現建置、或已逐位元組比對稽核過的 RAM-only Loader。
+4. **硬體與系統禁區（切勿亂寫）**：
+   - 嚴禁寫入 `persist.sys.mogu.refresh_type=4`（畫面會凍住）、`persist.vendor.rkcfa.decolor=1`（整機變純黑白）及面板電壓 `pmic_vcom`。
+   - 嚴禁同時啟用兩個第三方 HOME 桌面 App（會造成 `system_server` 當機重啟）。
+5. **備份異地留存**：本機雙讀兩份目前在同一顆 Mac 硬碟上，請務必將 `V05-recovery/20261219-010148-V05-B-14分區+GPT-d4_6kunz/` 複製一份到雲端或外接硬碟。
+6. **不要把第三方未稽核 Loader 當成安全檔**：即使檔名相同，務必只使用從官方 `rockchip-linux/rkbin` 可重現建置、或已逐位元組比對稽核過的 RAM-only Loader。
 
 ---
 
@@ -187,31 +222,29 @@ momobook/
 
 系統已經是乾淨的 Magisk 無損架構，日後任何時候都可以依需求自由調整，不用重刷底層：
 
-### 1. 調整 Kaleido 3 色彩鮮豔度（免重刷，隨時可回復原廠）
+### 1. 調整 Kaleido 3 色彩對比與鮮豔度（免重刷，隨時可回復原廠）
 
-接上電腦於原生終端機執行（套用後按一下全刷或重開機觀察效果）：
-
-- **彩圖鮮豔模式**（適合漫畫、彩色書封、雜誌）：
+- **最推薦（Rockchip CFA 硬體對比，每幀生效且重開機保留）**：
   ```bash
-  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 88 && setprop persist.sys.mogu.color_saturation 105 && setprop persist.sys.mogu.color_luminance 76 && setprop debug.sf.gamma.gamma 0.7 && settings put global mogu_contrast_value 10'"
+  # 盲測最佳對比 80（可依喜好試 72–96；還原原廠設為 64 或 resetprop -p --delete）
+  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.vendor.rkcfa.contgain 80'"
   ```
-- **文字清晰模式**（純文字小說高對比、較白底）：
+- **官方飽和度／亮度／深度（合法範圍 `0–100`，原廠為 `80 / 60 / 70`，透過 `momotune.sh` 呼叫 `eink` 服務安全寫入）**：
   ```bash
-  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 64 && setprop persist.sys.mogu.color_saturation 64 && setprop persist.sys.mogu.color_luminance 82 && setprop debug.sf.gamma.gamma 0.55 && settings put global mogu_contrast_value 12'"
-  ```
-- **恢復原廠預設顯色**：
-  ```bash
-  /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'setprop persist.sys.mogu.color_depth 64 && setprop persist.sys.mogu.color_saturation 64 && setprop persist.sys.mogu.color_luminance 64 && setprop debug.sf.gamma.gamma 0.8 && settings put global mogu_contrast_value 9'"
+  # 提高飽和度與深度（還原原廠用 color default）
+  /opt/homebrew/bin/adb shell "sh /data/local/tmp/momotune.sh color saturation 95"
+  /opt/homebrew/bin/adb shell "sh /data/local/tmp/momotune.sh color depth 85"
+  /opt/homebrew/bin/adb shell "sh /data/local/tmp/momotune.sh full"
   ```
 
 ### 2. 更換喜歡的桌面（Launcher）
 
-目前預裝 `E-Ink Launcher`（輕量無動畫），未來可隨時透過 Aurora Store 或 `adb install` 改用：
-- **NoLauncher**（極輕量黑／白簡約清單，或自行編譯 3×4 電子紙版）
-- **inkOS**（`gezimos/inkOS`，專為電子紙設計的極簡文字風格桌面）
-- **Nova / Lawnchair / 自訂 WebView 桌面**（如社群的企鵝／西子灣主題，喜歡彩色插畫與主畫面一鍵切顯色可考慮）
+切記**同時只保留一個第三方 HOME 桌面**（換新桌面後移除舊的）：
+- **`tbdavid2019/molauncher`（推薦，整合 `4_安裝molauncher桌面.command`）**：專為 momoBOOK 黑白／彩色版打造，含 3 種主題（儀表板／預言家日報／民國辦公日曆）、即時天氣、粉圓／芫荽字型、頂部一鍵全刷與內建 `momobook-tune` 調校介面。
+- **`E-Ink Launcher`（`Modificator/E-Ink-Launcher`）**：極簡純白方格，體積僅 300 KB。
+- **`NoLauncher` / `inkOS`**：極簡清單或文字風電子紙桌面。
 
-安裝新桌面後，執行即可切換預設 Home：
+安裝新桌面後，執行即可切換預設 Home（別忘記 `adb uninstall` 移除舊桌面）：
 ```bash
 /opt/homebrew/bin/adb shell "/debug_ramdisk/su -c 'cmd package set-home-activity <套件名>/<Activity名>'"
 ```
@@ -245,7 +278,8 @@ momobook/
 | `kywk`〈momoBOOK 開放式改機〉系列 | https://kywk.github.io/moco/utilities/android/momobook/ | **獨立深度逆向來源（黑白版 `EPD108_A03` V04、Apple Silicon Mac）**。不可直接套用其黑白版映像，但本專案受惠極深：確認 `uboot_b` 32 MiB `0xCC` 機制、Apple Silicon 進 Maskrom 需改經 **USB 2.0 Hub**、官方 `rkbin` `rk3566_ddr_1056MHz_v1.26`＋`rk356x_usbplug_v1.17` 配方、`overlay.d/bootstrap.rc`、`/data/adb/magisk` 補齊、ZRAM `service.sh` 與 Cromite WebView `.replace` 做法。 |
 | 知珩〈momoBOOK 彩色機開放式改機實戰〉 | https://vocus.cc/article/6b1e52eefd89780001975f01 | **彩色版 `EPD108_A06` V02→V05 案例（Windows 環境）**。文中連結至 `LZ-cpu326/momobook-open`（與 `polinli/momobook-open` 共用同一 commit，三者屬同一單一來源案例，不可視為多份獨立證據）；確認彩色機須先升至 V05 才能從工程模式開 ADB。 |
 | 企鵝開放系統工具包（`local.penguin.library`）／`@lln_ming` 新手改造說明書 PDF | （社群流傳壓縮檔，未收錄於本 repo） | **僅作概念與 Kaleido 3 顯色參數參考，未直接執行其腳本**。注意事項：① 原版說明書還原寫死刷回 `boot_a.img`，不適用於 V05 `_b` 槽位；② 內附 `rk356x_spl_loader_patched.bin` 經我們與 Radxa 官方原檔 `rk356x_spl_loader_ddr1056_v1.10.111.bin` 逐位元組比對，證實僅改 8 bytes（解除 32 MiB 上限＋重算 CRC32，無惡意程式），但本專案改由 Rockchip 官方 `rkbin`（明確對應 RK3566）可重現建置；③ 內含的 `persist.sys.mogu.color_*` Kaleido 3 顯色參數已整理於第六節供選配。 |
-| `tbdavid2019/molauncher` | https://github.com/tbdavid2019/molauncher | 文件明確標示底層工具僅供**黑白版**使用，彩色版不可直接套用。 |
+| `ilshang2/momobook-tune` | https://github.com/ilshang2/momobook-tune | **彩色版 `ME0701-C-N` V05 專屬電子紙調校專案（Apache-2.0，附實測數據與預編 APK）**。解鎖原廠隱藏的每 App 刷新／DPI／全刷間隔、自動調光＋色溫、不升壓翻頁加速（CPU `1104MHz`／GPU `600MHz`，快 31%）與隱藏 RKCFA 硬體彩色對比 `persist.vendor.rkcfa.contgain`，並記錄 `refresh_type=4`、`rkcfa.decolor=1` 與雙 HOME 桌面當機避坑。本專案 `3_電子紙調校.command` 直接整合此專案。 |
+| `tbdavid2019/molauncher` | https://github.com/tbdavid2019/molauncher | **2026-12-19 已全面更新支援黑白（`A03`）與彩色（`A06` / Kaleido 3）雙版本（AGPL-3.0）**（早先舊版曾僅限黑白版）。提供 3 主題電子紙閱讀桌面、台灣假日辦公日曆、Open-Meteo 天氣、粉圓／芫荽字型、頂部一鍵全刷，並整合 `momobook-tune` 設定介面與 HyRead Cromite WebView 繪本閃退修復；需本機以 JDK 17 ＋ Android SDK 34 編譯 APK（見 `4_安裝molauncher桌面.command`）。 |
 
 ### 官方與開源上游元件
 
