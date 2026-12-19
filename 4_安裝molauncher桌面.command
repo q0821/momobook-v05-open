@@ -18,8 +18,11 @@ dl = pack / 'downloads'
 adb = '/opt/homebrew/bin/adb'
 molauncher_apk = dl / 'molauncher-debug.apk'
 NEW_PKG = 'local.momobook.dashboard'
-NEW_HOME = 'local.momobook.dashboard/.DashboardActivity'
+NEW_HOME = 'local.momobook.dashboard/com.saranomy.nolauncher.DashboardActivity'
 OLD_LAUNCHERS = ('cn.modificator.launcher',)
+OLD_ADMIN_RECEIVERS = {
+    'cn.modificator.launcher': 'cn.modificator.launcher/cn.modificator.launcher.model.AdminReceiver',
+}
 
 
 def require(ok, message):
@@ -79,7 +82,51 @@ def main(adb_bin=adb, apk_path=molauncher_apk):
     for old in OLD_LAUNCHERS:
         if f'package:{old}' in pkg_out:
             print(f'  - 移除舊桌面 {old}（避免雙 HOME 衝突）...', flush=True)
-            run(*target, 'uninstall', old, check=False)
+            rc, out = run(*target, 'shell', f"/debug_ramdisk/su -c 'pm uninstall {old}'", check=False)
+            if rc != 0 and 'DELETE_FAILED_DEVICE_POLICY_MANAGER' in out:
+                admin = OLD_ADMIN_RECEIVERS.get(old)
+                if admin:
+                    print('    偵測到舊桌面啟用了「裝置管理員（鎖屏權限）」，嘗試解除...', flush=True)
+                    run(*target, 'shell', f"/debug_ramdisk/su -c 'dpm remove-active-admin --user 0 {admin}'", check=False)
+                    rc, out = run(*target, 'shell', f"/debug_ramdisk/su -c 'pm uninstall {old}'", check=False)
+            if rc != 0 and 'DELETE_FAILED_DEVICE_POLICY_MANAGER' in out:
+                # 先停用舊桌面的 Launcher Activity，避免雙 HOME 導致設定頁還沒點完就重開機
+                run(*target, 'shell', f"/debug_ramdisk/su -c 'pm disable {old}/.Launcher'", check=False)
+                rc_ui, ui_out = run(
+                    *target,
+                    'shell',
+                    'am start -n com.android.settings/.Settings\\$DeviceAdminSettingsActivity',
+                    check=False,
+                )
+                if rc_ui != 0 or 'Error' in ui_out:
+                    rc_ui2, ui_out2 = run(
+                        *target,
+                        'shell',
+                        'am start -n com.android.settings/.DeviceAdminSettings',
+                        check=False,
+                    )
+                    if rc_ui2 != 0 or 'Error' in ui_out2:
+                        run(*target, 'shell', 'am start -a android.settings.SECURITY_SETTINGS', check=False)
+                print('\n⚠️  Android 保護機制不允許直接卸載啟用中「裝置管理員」的 App。', flush=True)
+                print('   已在閱讀器畫面開啟「裝置管理員應用程式」設定頁：', flush=True)
+                print('   請在閱讀器上點選「E-Ink Launcher」→「停用此裝置管理員應用程式」', flush=True)
+                input('   點完停用後，請回到這裡按 Enter 繼續自動移除並完成安裝...')
+                rc, out = run(*target, 'shell', f"/debug_ramdisk/su -c 'pm uninstall {old}'", check=False)
+            if rc != 0:
+                run(*target, 'shell', f"/debug_ramdisk/su -c 'pm uninstall --user 0 {old}'")
+            else:
+                print(f'    {out}', flush=True)
+
+    # 強制驗證：絕不能留下 ResolverActivity（否則重開機 system_server 會 NPE 反覆重啟）
+    _, resolved = run(
+        *target,
+        'shell',
+        'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
+    )
+    require(
+        NEW_HOME in resolved and 'ResolverActivity' not in resolved,
+        f'預設桌面未正確鎖定至 molauncher（請勿重開機，目前解析為：{resolved}）',
+    )
 
     print('== 4. AOT speed 預編譯並立即切換至 molauncher 首頁 ==', flush=True)
     run(*target, 'shell', f'cmd package compile -m speed -f {NEW_PKG}', check=False)

@@ -169,7 +169,7 @@ momobook/
    ```bash
    ./4_安裝molauncher桌面.command
    ```
-   - 腳本會自動授予 `appwidget`、`WRITE_SECURE_SETTINGS`、`MANAGE_EXTERNAL_STORAGE` 與 Magisk Root 權限，切換預設桌面為 `local.momobook.dashboard/.DashboardActivity`，**並自動解除安裝原本的 `E-Ink Launcher`（`cn.modificator.launcher`），防止雙第三方 HOME 桌面造成 `system_server` 重啟**。
+   - 腳本會自動授予 `appwidget`、`WRITE_SECURE_SETTINGS`、`MANAGE_EXTERNAL_STORAGE` 與 Magisk Root 權限，切換預設桌面為 `local.momobook.dashboard/com.saranomy.nolauncher.DashboardActivity`，**並自動以 Root 解除安裝原本的 `E-Ink Launcher`（`cn.modificator.launcher`）及檢查絕不可殘留 `ResolverActivity`，防止雙第三方 HOME 桌面造成 `system_server` 反覆重啟**（若舊桌面啟用過鎖屏「裝置管理員」而出現 `DELETE_FAILED_DEVICE_POLICY_MANAGER`，腳本會自動開啟設定頁引導停用）。
 
 ---
 
@@ -201,8 +201,9 @@ momobook/
 | 8 | **ZRAM `service.sh` 與 WebView 掛載失效** | `swapon` 參數順序或 PATH 不對會靜默失敗；原廠 `/product/app/webview/oat/` 殘留 v83 快取會干擾新版 WebView；Android 11 下非 root 讀 `/proc/swaps` 會 `Permission denied`。 | `service.sh` 背景延遲並用 `/system/bin/swapon -p 32767 /dev/block/zram0`；WebView 模組目錄放空 `.replace` 並清 `package_cache`；驗收改由 `su` 讀 `/proc/swaps`。 |
 | 9 | **巢狀引號導致 `su -c` 內變數被提前展開** | `adb shell '/debug_ramdisk/su -c "... \"$MOD\" ..."'` 會讓外層 shell 把 `$MOD` 展開為空字串（變成複製到 `/`）。 | 腳本改用明確絕對路徑＋單引號包覆，完全避免 shell 巢狀展開。 |
 | 10 | **彩色版 Kaleido 3 畫面偏灰／偏淡** | Kaleido 3 彩膜物理底色較暗，且 Rockchip CFA 彩色處理器真正的硬體對比參數 `persist.vendor.rkcfa.contgain`（原廠 64）未開放於原廠介面。 | 調高前光、切回清楚模式（GC16），並透過 `3_電子紙調校.command` 將 `persist.vendor.rkcfa.contgain` 設為 `80`（盲測最佳，或依喜好試 `96`）。 |
-| 11 | **同時保留兩個第三方 HOME 桌面導致 `system_server` 反覆重啟** | 墨案／momoBOOK 系統框架對多 HOME Launcher 相容性差（`momobook-tune` 與 `molauncher` 均實測確認）。 | 更換桌面時**務必解除安裝舊第三方桌面**（`4_安裝molauncher桌面.command` 已內建自動移除 `cn.modificator.launcher`）。 |
+| 11 | **同時保留兩個第三方 HOME 桌面導致 `system_server` 反覆重啟（實機踩到！）** | 墨案／momoBOOK 系統在兩個 `isDefault=true` HOME 並存時，`resolve-activity` 會變成 `ResolverActivity`，觸發 `RootWindowContainer.allResumedActivitiesIdle` `NullPointerException` 導致 `system_server` 每十幾秒崩潰重啟；且若舊桌面（E-Ink Launcher）曾開過「裝置管理員（鎖屏）」，`pm uninstall` 會被 `DELETE_FAILED_DEVICE_POLICY_MANAGER` 擋住。 | ① `set-home-activity` 須填完整類別名 `local.momobook.dashboard/com.saranomy.nolauncher.DashboardActivity`；② 若已在重啟迴圈來不及點設定，先以 Root 執行 `pm disable cn.modificator.launcher/.Launcher` 立刻止血，再停用裝置管理員並卸載；③ `4_安裝molauncher桌面.command` 已補上自動偵測與強制驗證絕無 `ResolverActivity`。 |
 | 12 | **HyRead 搭配 Cromite WebView 看繪本閃退** | Cromite 新版啟用 `PartitionAllocDanglingPtr` 與 HyRead 繪本檢視器衝突。 | `3_電子紙調校.command` 會自動寫入 `/data/local/tmp/webview-command-line` 停用該旗標並對 `com.hyread.reader.v3` 套用持久化設定。 |
+| 13 | **`molauncher` 內「閱讀增豔 (90/62/75)」點了無反應** | `molauncher` 的 `targetSdk = 34`，透過反射呼叫 Android 隱藏 API `ServiceManager.getService("eink")` 在 Android 11 會被系統擋掉而靜默失敗。 | 本專案編譯版已修補 `EinkController.kt` 與 `DevicePanelProfile.kt`（反射失敗時自動 fallback 到 Root `service call eink 5` 與 `/system/bin/getprop`），「閱讀增豔／原廠」、「全刷」與單 App DPI 皆可正常運作；或直接使用 `momotune.sh color ...`。 |
 
 ---
 

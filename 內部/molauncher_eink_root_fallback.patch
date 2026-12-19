@@ -1,0 +1,155 @@
+diff --git a/app/src/main/java/com/saranomy/nolauncher/DevicePanelProfile.kt b/app/src/main/java/com/saranomy/nolauncher/DevicePanelProfile.kt
+index 77f2930..4573523 100644
+--- a/app/src/main/java/com/saranomy/nolauncher/DevicePanelProfile.kt
++++ b/app/src/main/java/com/saranomy/nolauncher/DevicePanelProfile.kt
+@@ -128,10 +128,19 @@ class DevicePanelPrefs(context: Context) {
+     }
+ 
+     companion object {
+-        fun sysProp(key: String): String = runCatching {
+-            val cls = Class.forName("android.os.SystemProperties")
+-            val get = cls.getMethod("get", String::class.java, String::class.java)
+-            (get.invoke(null, key, "") as? String).orEmpty()
+-        }.getOrDefault("")
++        fun sysProp(key: String): String {
++            val direct = runCatching {
++                val cls = Class.forName("android.os.SystemProperties")
++                val get = cls.getMethod("get", String::class.java, String::class.java)
++                (get.invoke(null, key, "") as? String).orEmpty()
++            }.getOrNull()
++            if (!direct.isNullOrEmpty()) return direct
++            return runCatching {
++                val proc = ProcessBuilder("/system/bin/getprop", key).redirectErrorStream(true).start()
++                val out = proc.inputStream.bufferedReader().readText().trim()
++                proc.waitFor()
++                out
++            }.getOrDefault("")
++        }
+     }
+ }
+diff --git a/app/src/main/java/com/saranomy/nolauncher/EinkController.kt b/app/src/main/java/com/saranomy/nolauncher/EinkController.kt
+index 415b5d1..ac8351f 100644
+--- a/app/src/main/java/com/saranomy/nolauncher/EinkController.kt
++++ b/app/src/main/java/com/saranomy/nolauncher/EinkController.kt
+@@ -116,22 +116,27 @@ object EinkController {
+         }
+         if (!valid) return false
+ 
+-        val binder = getServiceBinder("eink") ?: return false
+-        val data = Parcel.obtain()
+-        val reply = Parcel.obtain()
+-        return try {
+-            data.writeInterfaceToken("android.os.IEinkManager")
+-            data.writeString(key)
+-            data.writeString(value)
+-            binder.transact(5, data, reply, 0)
+-            reply.readException()
+-            true
+-        } catch (_: Throwable) {
+-            false
+-        } finally {
+-            data.recycle()
+-            reply.recycle()
++        val binder = getServiceBinder("eink")
++        if (binder != null) {
++            val data = Parcel.obtain()
++            val reply = Parcel.obtain()
++            val directOk = try {
++                data.writeInterfaceToken("android.os.IEinkManager")
++                data.writeString(key)
++                data.writeString(value)
++                binder.transact(5, data, reply, 0)
++                reply.readException()
++                true
++            } catch (_: Throwable) {
++                false
++            } finally {
++                data.recycle()
++                reply.recycle()
++            }
++            if (directOk) return true
+         }
++        // Fallback for Android 11+ where targetSdk >= 28 blocks hidden ServiceManager.getService
++        return RootTweaks.su("service call eink 5 s16 $key s16 $value")
+     }
+ 
+     fun fullRefresh(): Boolean {
+@@ -228,18 +233,26 @@ object EinkController {
+ 
+     /** Moaan PackageManager extension transaction 201 = setAppDpiToMap(pkg, dpi). */
+     fun applyAppDpi(pkg: String, dpi: Int) {
+-        val binder = getServiceBinder("package") ?: return
+-        val data = Parcel.obtain()
+-        val reply = Parcel.obtain()
+-        try {
+-            data.writeInterfaceToken("android.content.pm.IPackageManager")
+-            data.writeString(pkg)
+-            data.writeInt(dpi)
+-            binder.transact(201, data, reply, 0)
+-        } catch (_: Throwable) {
+-        } finally {
+-            data.recycle()
+-            reply.recycle()
++        val binder = getServiceBinder("package")
++        if (binder != null) {
++            val data = Parcel.obtain()
++            val reply = Parcel.obtain()
++            val directOk = try {
++                data.writeInterfaceToken("android.content.pm.IPackageManager")
++                data.writeString(pkg)
++                data.writeInt(dpi)
++                binder.transact(201, data, reply, 0)
++                true
++            } catch (_: Throwable) {
++                false
++            } finally {
++                data.recycle()
++                reply.recycle()
++            }
++            if (directOk) return
++        }
++        if (pkg.matches(Regex("^[A-Za-z0-9._]+$"))) {
++            RootTweaks.su("service call package 201 s16 $pkg i32 $dpi")
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/saranomy/nolauncher/EinkTuningDialogs.kt b/app/src/main/java/com/saranomy/nolauncher/EinkTuningDialogs.kt
+index 7493460..68e8982 100644
+--- a/app/src/main/java/com/saranomy/nolauncher/EinkTuningDialogs.kt
++++ b/app/src/main/java/com/saranomy/nolauncher/EinkTuningDialogs.kt
+@@ -277,15 +277,27 @@ fun EinkTuningDialog(
+                     color = Color(0xFF1A1A1A)
+                 )
+                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+-                    ChipButton("原廠 (80/60/70)", colorState.saturation == 80 && colorState.luminance == 60 && colorState.depth == 70, Modifier.weight(1f)) {
+-                        EinkController.resetColorDefaults()
+-                        tick++
++                    ChipButton("原廠 (80/60/70)", colorState.saturation == 80 && colorState.luminance == 60 && colorState.depth == 70, Modifier.weight(1f), enabled = !rootBusy) {
++                        rootBusy = true
++                        scope.launch {
++                            val ok = withContext(Dispatchers.IO) { EinkController.resetColorDefaults() }
++                            onMessage(if (ok) "已還原原廠彩色參數 (80/60/70)" else "套用失敗（請確認已授權 Magisk Root）")
++                            rootBusy = false
++                            tick++
++                        }
+                     }
+-                    ChipButton("閱讀增豔 (90/62/75)", colorState.saturation == 90 && colorState.luminance == 62, Modifier.weight(1f)) {
+-                        EinkController.setColorParam("persist.sys.mogu.color_saturation", 90)
+-                        EinkController.setColorParam("persist.sys.mogu.color_luminance", 62)
+-                        EinkController.setColorParam("persist.sys.mogu.color_depth", 75)
+-                        tick++
++                    ChipButton("閱讀增豔 (90/62/75)", colorState.saturation == 90 && colorState.luminance == 62 && colorState.depth == 75, Modifier.weight(1f), enabled = !rootBusy) {
++                        rootBusy = true
++                        scope.launch {
++                            val ok = withContext(Dispatchers.IO) {
++                                EinkController.setColorParam("persist.sys.mogu.color_saturation", 90) &&
++                                    EinkController.setColorParam("persist.sys.mogu.color_luminance", 62) &&
++                                    EinkController.setColorParam("persist.sys.mogu.color_depth", 75)
++                            }
++                            onMessage(if (ok) "已套用閱讀增豔 (90/62/75)" else "套用失敗（請確認已授權 Magisk Root）")
++                            rootBusy = false
++                            tick++
++                        }
+                     }
+                 }
+                 Text("RKCFA 彩色對比（需 Root，盲測建議 80，原廠 64）：", fontSize = 13.5.sp, color = Color(0xFF1A1A1A))

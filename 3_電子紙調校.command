@@ -75,6 +75,17 @@ def main(adb_bin=adb, apk_path=momotune_apk, sh_path=momotune_sh, contrast=80, e
     print('== 2. 安裝 momotune v0.5.2 App 並推送 momotune.sh ==', flush=True)
     run(*target, 'install', '-r', str(apk_path))
     run(*target, 'shell', 'pm grant tw.momotune android.permission.WRITE_SECURE_SETTINGS', check=False)
+    # 預先授權 momotune App 使用 Magisk Root（免手動進 Magisk 開關）
+    _, dump = run(*target, 'shell', 'dumpsys package tw.momotune')
+    m_uid = re.search(r'userId=(\d+)', dump)
+    if m_uid:
+        uid = m_uid.group(1)
+        run(
+            *target,
+            'shell',
+            f"/debug_ramdisk/su -c '/debug_ramdisk/magisk --sqlite \"REPLACE INTO policies (uid,policy,until,logging,notification) VALUES ({uid},2,0,1,0);\"'",
+            check=False,
+        )
     run(*target, 'push', str(sh_path), '/data/local/tmp/momotune.sh')
     run(*target, 'shell', 'chmod 755 /data/local/tmp/momotune.sh')
 
