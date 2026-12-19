@@ -40,6 +40,7 @@ momobook/
 │   ├── 2_部署模組與安裝App.command      # 純 ADB 部署 ZRAM/WebView 模組與安裝 App
 │   ├── 3_電子紙調校.command            # 選配：整合 momobook-tune（對比/翻頁加速/自動調光/殘影/HyRead 修復）
 │   ├── 4_安裝molauncher桌面.command    # 選配：安裝專屬彩色電子紙桌面並安全移除舊桌面（防雙 HOME 當機）
+│   ├── 5_安裝KOReader與EinkBro.command # 選配：安裝官方 arm64 KOReader + EinkBro 並推送繁中開源字型
 │   ├── 還原原廠boot_b.command          # 緊急／復原：寫回原廠 boot_b.img 並讀回核對
 │   └── 內部/
 │       ├── verify_v05.py             # 14 分區＋二進位 GPT/IDB 完整結構驗證器
@@ -288,6 +289,8 @@ momobook/
 - Magisk（`v31.1`）：https://github.com/topjohnwu/Magisk
 - Cromite SystemWebView（`v153.0.8010.37`）：https://github.com/uazo/cromite
 - Aurora Store（`v4.8.5`）：https://gitlab.com/AuroraOSS/AuroraStore ／ F-Droid `com.aurora.store`
+- KOReader（`v2026.07.1`）：https://github.com/koreader/koreader
+- EinkBro（`v16.7.1`）：https://github.com/plateaukao/einkbro
 - E-Ink Launcher（`v0.1.8.3`）：https://github.com/Modificator/E-Ink-Launcher
 
 ---
