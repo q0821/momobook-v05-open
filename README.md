@@ -41,10 +41,14 @@ momobook/
 │   ├── 3_電子紙調校.command            # 選配：整合 momobook-tune（對比/翻頁加速/自動調光/殘影/HyRead 修復）
 │   ├── 4_安裝molauncher桌面.command    # 選配：安裝專屬彩色電子紙桌面並安全移除舊桌面（防雙 HOME 當機）
 │   ├── 5_安裝KOReader與EinkBro.command # 選配：安裝官方 arm64 KOReader + EinkBro 並推送繁中開源字型
+│   ├── 套用待機圖.command              # 選配：同步 2026–2027 彩色待機日曆並安裝每日自動換圖排程
 │   ├── 還原原廠boot_b.command          # 緊急／復原：寫回原廠 boot_b.img 並讀回核對
 │   └── 內部/
 │       ├── verify_v05.py             # 14 分區＋二進位 GPT/IDB 完整結構驗證器
 │       ├── build_rk3566_loader.py    # 從官方 rkbin 可重現建置 RAM-only RK3566 Loader
+│       ├── render_standby_calendar.py # 月曆版 Kaleido 3 待機圖排版器（1264×1680）
+│       ├── generate_daily_2027.py    # 每日版 2027（＋2026 年底）台灣假日／二十四節氣待機日曆產生器
+│       ├── molauncher_eink_root_fallback.patch # 修補 molauncher targetSdk 34 隱藏 API 改走 Root fallback
 │       ├── license.txt               # rkdeveloptool 授權條款
 │       ├── module_open/              # Magisk 無損模組原始檔（bootstrap.rc / system.prop / service.sh）
 │       ├── 開發紀錄/                  # 設計規格與實作歷程
