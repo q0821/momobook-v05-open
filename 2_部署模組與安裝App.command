@@ -112,14 +112,21 @@ def main(adb_bin=adb, downloads_dir=dl, module_dir=mod_src, sleep_fn=time.sleep)
         run(*target, 'install', '-r', str(Path(downloads_dir) / fname), timeout=180)
 
     print('== 4. 設定極簡電子紙預設桌面並停用原廠 OTA（保留 momoBOOK）==', flush=True)
-    disable_cmds = ' '.join(f'pm disable-user --user 0 {pkg} || true;' for pkg in OTA_AND_FACTORY_DISABLE)
+    disable_cmds = ' '.join(
+        f'(pm disable {pkg} || pm disable-user --user 0 {pkg} || true);'
+        for pkg in OTA_AND_FACTORY_DISABLE
+    )
     cfg_cmd = (
         f'/debug_ramdisk/su -c "'
         f'cmd package set-home-activity cn.modificator.launcher/.Launcher || true; '
         f'{disable_cmds} '
-        f'am force-stop com.abupdate.fota_demo_iot || true"'
+        f'am force-stop com.abupdate.fota_demo_iot || true; '
+        f'am force-stop android.rockchip.update.service || true"'
     )
     run(*target, 'shell', cfg_cmd)
+    enabled_pkgs = run(*target, 'shell', 'pm list packages -e')
+    for ota_pkg in ('com.abupdate.fota_demo_iot', 'android.rockchip.update.service'):
+        require(f'package:{ota_pkg}' not in enabled_pkgs, f'原廠 OTA 套件仍處於啟用狀態，請手動停用：{ota_pkg}')
 
     print('== 5. 重開機並驗證 ZRAM 與 Cromite WebView 153 ==', flush=True)
     run(*target, 'reboot')
