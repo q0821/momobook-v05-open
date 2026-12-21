@@ -48,6 +48,10 @@ momobook/
 │       ├── build_rk3566_loader.py    # 從官方 rkbin 可重現建置 RAM-only RK3566 Loader
 │       ├── render_standby_calendar.py # 月曆版 Kaleido 3 待機圖排版器（1264×1680）
 │       ├── generate_daily_2027.py    # 每日版 2027（＋2026 年底）台灣假日／二十四節氣待機日曆產生器
+│       ├── build_anki_decks.py       # 彩色電子紙專屬 AnkiDroid 牌組產生器（400 張英／日／小二英文）
+│       ├── anki_data/                # 4 套 Anki 牌組題庫資料
+│       ├── SlowLifeHome.kt           # molauncher 專屬「主題 4 · 慢活日常（農民曆 × 牡羊座）」原始碼
+│       ├── molauncher_theme4_slowlife.patch # 主題 4 整合至 HomeTheme / DashboardActivity 補丁
 │       ├── molauncher_eink_root_fallback.patch # 修補 molauncher targetSdk 34 隱藏 API 改走 Root fallback
 │       ├── license.txt               # rkdeveloptool 授權條款
 │       ├── module_open/              # Magisk 無損模組原始檔（bootstrap.rc / system.prop / service.sh）

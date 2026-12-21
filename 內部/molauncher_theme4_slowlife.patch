@@ -1,0 +1,112 @@
+diff --git a/app/src/main/java/com/saranomy/nolauncher/DashboardActivity.kt b/app/src/main/java/com/saranomy/nolauncher/DashboardActivity.kt
+index 1862f9f..6ffa523 100644
+--- a/app/src/main/java/com/saranomy/nolauncher/DashboardActivity.kt
++++ b/app/src/main/java/com/saranomy/nolauncher/DashboardActivity.kt
+@@ -141,6 +141,9 @@ class DashboardActivity : ComponentActivity() {
+     private var batteryCharging by mutableStateOf(false)
+     private var wifiConnected by mutableStateOf(false)
+     private var grayscaleIcons by mutableStateOf(false)
++    private var slowLifeQuoteOffset by mutableIntStateOf(0)
++    private var slowLifeContrast by mutableIntStateOf(80)
++    private var slowLifeRefreshMode by mutableIntStateOf(0)
+     private var clockJob: Job? = null
+     private var appDiscoveryJob: Job? = null
+     private val rocInFlight = mutableMapOf<Int, Job>()
+@@ -635,6 +638,71 @@ class DashboardActivity : ComponentActivity() {
+                     onEditFavorites = { chooseApps = true }
+                 )
+             }
++            HomeThemeRegistry.ID_SLOW_LIFE -> {
++                LaunchedEffect(Unit) {
++                    slowLifeContrast = withContext(Dispatchers.IO) { RootTweaks.getColorContrast(this@DashboardActivity) }
++                    slowLifeRefreshMode = EinkController.getGlobalMode(this@DashboardActivity)
++                }
++                SlowLifeHome(
++                    now = now,
++                    fullscreenEnabled = fullscreenEnabled,
++                    wifiConnected = wifiConnected,
++                    contrastValue = slowLifeContrast,
++                    globalRefreshMode = slowLifeRefreshMode,
++                    quoteOffset = slowLifeQuoteOffset,
++                    onCycleQuote = {
++                        slowLifeQuoteOffset = (slowLifeQuoteOffset + 1).mod(SlowLifeEngine.SLOW_QUOTES.size)
++                    },
++                    onCycleContrast = {
++                        val next = when (slowLifeContrast) {
++                            80 -> 96
++                            96 -> 64
++                            else -> 80
++                        }
++                        scope.launch {
++                            val ok = withContext(Dispatchers.IO) {
++                                val res = RootTweaks.setColorContrast(this@DashboardActivity, next)
++                                if (res) EinkController.fullRefresh()
++                                res
++                            }
++                            if (ok) {
++                                slowLifeContrast = next
++                                message("彩色對比已切換為 $next")
++                            } else {
++                                message("需要 Root 權限才能調整彩色對比")
++                            }
++                        }
++                    },
++                    onToggleRefreshMode = {
++                        val next = if (slowLifeRefreshMode == 2) 0 else 2
++                        if (EinkController.setGlobalMode(this@DashboardActivity, next)) {
++                            slowLifeRefreshMode = next
++                            message(if (next == 2) "已切換為快速模式 (DU)" else "已切換為清楚模式 (GC16)")
++                        } else {
++                            message("需要 WRITE_SECURE_SETTINGS 權限")
++                        }
++                    },
++                    onToggleWifi = {
++                        val targetOn = !wifiConnected
++                        scope.launch {
++                            val ok = withContext(Dispatchers.IO) {
++                                RootTweaks.su(if (targetOn) "svc wifi enable" else "svc wifi disable")
++                            }
++                            if (ok) {
++                                message(if (targetOn) "正在開啟 Wi-Fi..." else "已關閉 Wi-Fi（省電模式）")
++                                delay(1200)
++                                refreshDeviceStatus()
++                            } else {
++                                runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
++                            }
++                        }
++                    },
++                    onOpenTransfer = { showTransferTools = true },
++                    topHeader = { TopHeader() },
++                    hero = { Hero() },
++                    favoritesDock = { FavoritesDock(compactHeight = true) }
++                )
++            }
+             else -> {
+                 Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
+                     val classicModifier = if (fullscreenEnabled) {
+diff --git a/app/src/main/java/com/saranomy/nolauncher/HomeTheme.kt b/app/src/main/java/com/saranomy/nolauncher/HomeTheme.kt
+index f53c55e..8cb683f 100644
+--- a/app/src/main/java/com/saranomy/nolauncher/HomeTheme.kt
++++ b/app/src/main/java/com/saranomy/nolauncher/HomeTheme.kt
+@@ -22,6 +22,7 @@ object HomeThemeRegistry {
+     const val ID_CLASSIC = "classic"
+     const val ID_DAILY_PROPHET = "daily_prophet"
+     const val ID_ROC_CALENDAR = "roc_calendar"
++    const val ID_SLOW_LIFE = "slow_life"
+ 
+     val themes: List<HomeThemeSpec> = listOf(
+         HomeThemeSpec(
+@@ -44,6 +45,13 @@ object HomeThemeRegistry {
+             title = "主題 3 · 中華民國辦公日曆",
+             subtitle = "政府國定假日／補班月曆・氣象・快速啟動列",
+             defaultFullscreen = false
++        ),
++        HomeThemeSpec(
++            id = ID_SLOW_LIFE,
++            order = 4,
++            title = "主題 4 · 慢活日常（農民曆 × 牡羊座）",
++            subtitle = "農民曆宜忌・牡羊今日運勢・橘貓柴犬插畫・閱讀快捷列",
++            defaultFullscreen = false
+         )
+     )
+ 
